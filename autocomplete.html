@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bhojpuri Autocomplete Pad</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;700&display=swap');
+        body {
+            font-family: 'Noto Sans Devanagari', sans-serif;
+        }
+        /* Custom styling for the text area and suggestion buttons */
+        #editor {
+            caret-color: #3b82f6;
+            transition: all 0.3s ease-in-out;
+        }
+        .suggestion-btn {
+            transition: all 0.2s ease-in-out;
+        }
+        .suggestion-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        }
+        /* Animation for suggestions appearing */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .suggestions-container {
+            animation: fadeIn 0.3s ease-out;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-200 flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-3xl">
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <h1 class="text-4xl md:text-5xl font-bold text-blue-600 dark:text-blue-500">Bhojpuri Autocomplete Pad</h1>
+            <p class="text-lg text-slate-600 dark:text-slate-400 mt-2">भोजपुरी में लिखे खातिर एगो आधुनिक सहायक</p>
+        </header>
+
+        <!-- Main Editor Card -->
+        <main class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-6 md:p-8 w-full">
+            <div id="status" class="text-center mb-4 text-slate-500">Loading suggestion data...</div>
+            
+            <!-- Text Editor -->
+            <textarea id="editor" class="w-full h-64 p-4 border-2 border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-900 focus:ring-4 focus:ring-blue-500/50 focus:border-blue-500 outline-none text-xl leading-relaxed resize-none" placeholder="इहाँ लिखे के शुरू करीं..."></textarea>
+            
+            <!-- Suggestions Area -->
+            <div id="suggestions" class="mt-4 min-h-[3rem] flex items-center justify-center space-x-2 flex-wrap">
+                <!-- Autocomplete suggestions will appear here -->
+            </div>
+        </main>
+
+        <!-- Footer -->
+        <footer class="text-center mt-8 text-slate-500 dark:text-slate-400">
+            <p>Powered by a Deep Learning and N-gram model.</p>
+        </footer>
+    </div>
+
+    <script>
+        const editor = document.getElementById('editor');
+        const suggestionsContainer = document.getElementById('suggestions');
+        const statusDiv = document.getElementById('status');
+        let suggestionData = {};
+
+        // --- 1. Load the suggestion data from the JSON file ---
+        async function loadSuggestions() {
+            try {
+                const response = await fetch('suggestions.json');
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                suggestionData = await response.json();
+                statusDiv.textContent = 'Ready to assist. Start typing!';
+                statusDiv.classList.add('text-green-500');
+                console.log('Suggestion data loaded successfully.');
+            } catch (error) {
+                statusDiv.textContent = 'Error: Could not load suggestion.json. Please run the training script.';
+                statusDiv.classList.add('text-red-500');
+                console.error("Failed to load suggestions.json:", error);
+            }
+        }
+
+        // --- 2. Function to update and display suggestions ---
+        function updateSuggestions() {
+            const text = editor.value;
+            suggestionsContainer.innerHTML = ''; // Clear old suggestions
+
+            if (text.trim() === '' || text.endsWith(' ')) {
+                return;
+            }
+
+            const words = text.trim().split(/\s+/);
+            // We use the last two words as the context (key) for suggestions
+            const contextKey = words.slice(-2).join(' ');
+
+            if (suggestionData[contextKey]) {
+                const suggestions = suggestionData[contextKey];
+                suggestionsContainer.classList.add('suggestions-container');
+                suggestions.forEach(word => {
+                    const button = document.createElement('button');
+                    button.textContent = word;
+                    button.className = 'suggestion-btn bg-blue-500 hover:bg-blue-600 text-white font-semibold py-2 px-4 rounded-full shadow-md text-lg m-1';
+                    button.onclick = () => applySuggestion(word);
+                    suggestionsContainer.appendChild(button);
+                });
+            } else {
+                 suggestionsContainer.classList.remove('suggestions-container');
+            }
+        }
+
+        // --- 3. Function to apply a selected suggestion ---
+        function applySuggestion(word) {
+            const text = editor.value;
+            const words = text.trim().split(/\s+/);
+            
+            // Reconstruct the text without the last, incomplete word
+            const baseText = words.slice(0, -1).join(' ');
+            
+            // Check if there was a space before starting to type the last word
+            const trailingSpace = text.endsWith(' ') ? ' ' : '';
+            const lastWordWasFollowedBySpace = text.slice(0, -words[words.length-1].length).endsWith(' ');
+
+            let newText;
+            if(words.length === 1 && !lastWordWasFollowedBySpace) {
+                 newText = word + ' ';
+            } else {
+                 newText = (text.endsWith(' ') ? text : text.substring(0, text.lastIndexOf(' ')+1)) + word + ' ';
+            }
+
+            editor.value = newText;
+            editor.focus(); // Set focus back to the editor
+            updateSuggestions(); // Clear suggestions after applying one
+        }
+
+        // --- 4. Event Listeners ---
+        editor.addEventListener('input', updateSuggestions);
+        
+        // Clear suggestions if the user clicks away
+        editor.addEventListener('blur', () => {
+            // Use a small delay to allow suggestion click to register
+            setTimeout(() => {
+                suggestionsContainer.innerHTML = '';
+            }, 200);
+        });
+
+        // --- 5. Initial Load ---
+        window.onload = loadSuggestions;
+
+    </script>
+</body>
+</html>
